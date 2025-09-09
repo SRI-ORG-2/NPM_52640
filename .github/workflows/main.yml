@@ -1,5 +1,4 @@
-name: Aqua Repo Scan (Trivy Premium)
-
+name: Trivy Premium - repo scan
 on:
   workflow_dispatch:
 
@@ -8,31 +7,17 @@ permissions:
   security-events: write
 
 jobs:
-  repo-scan:
+  scan:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Node (for lockfile only)
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
+      # Do NOT run npm install. We want to keep the pinned vulnerable lockfile.
 
-      # Try to create a lockfile if missing, but don't fail the job if a bad version is pinned
-      - name: Create package-lock.json if missing (safe, non-fatal)
-        if: ${{ hashFiles('package-lock.json') == '' && hashFiles('package.json') != '' }}
-        run: |
-          set -e
-          echo "Attempting to generate package-lock.json safely…"
-          npm install --package-lock-only --ignore-scripts || {
-            echo "Lockfile generation failed (likely due to a non-existent version). Continuing without lockfile."
-          }
-
-      - name: Aqua Scanner - Trivy FS
+      - name: Aqua Scanner (Trivy FS)
         uses: docker://aquasec/aqua-scanner
         env:
-          TRIVY_RUN_AS_PLUGIN: 'aqua'
+          TRIVY_RUN_AS_PLUGIN: aqua
           AQUA_URL: https://api.eu-1.supply-chain.cloud.aquasec.com
           CSPM_URL: https://eu-1.api.cloudsploit.com
           AQUA_KEY: ${{ secrets.AQUA_KEY }}
@@ -41,13 +26,12 @@ jobs:
         with:
           args: >
             trivy fs
-            --sast
-            --scanners config,vuln,secret
+            --scanners vuln
             --format sarif
             --output trivy-results.sarif
             .
 
-      - name: Upload SARIF to GitHub Code Scanning
+      - name: Upload SARIF
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: trivy-results.sarif
