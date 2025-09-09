@@ -2,9 +2,6 @@ name: Aqua Repo Scan (Trivy Premium)
 
 on:
   workflow_dispatch:
-  # push:
-  #   branches: [ main ]
-  # pull_request:
 
 permissions:
   contents: read
@@ -17,21 +14,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Ensure npm is available only to generate a lockfile (if missing)
       - name: Set up Node (for lockfile only)
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      # If you don't already have a lockfile, create one safely (no scripts executed)
-      - name: Create package-lock.json if missing (safe)
+      # Try to create a lockfile if missing, but don't fail the job if a bad version is pinned
+      - name: Create package-lock.json if missing (safe, non-fatal)
+        if: ${{ hashFiles('package-lock.json') == '' && hashFiles('package.json') != '' }}
         run: |
-          if [ ! -f package-lock.json ] && [ -f package.json ]; then
-            npm install --package-lock-only --ignore-scripts
-          fi
+          set -e
+          echo "Attempting to generate package-lock.json safely…"
+          npm install --package-lock-only --ignore-scripts || {
+            echo "Lockfile generation failed (likely due to a non-existent version). Continuing without lockfile."
+          }
 
       - name: Aqua Scanner - Trivy FS
-        # Trivy Premium plugin via aqua-scanner
         uses: docker://aquasec/aqua-scanner
         env:
           TRIVY_RUN_AS_PLUGIN: 'aqua'
@@ -48,24 +46,6 @@ jobs:
             --format sarif
             --output trivy-results.sarif
             .
-
-      # Optional policy gate: fail CI on HIGH/CRITICAL (uncomment if you want gating)
-      # - name: Aqua Scanner - Policy Gate
-      #   uses: docker://aquasec/aqua-scanner
-      #   env:
-      #     TRIVY_RUN_AS_PLUGIN: 'aqua'
-      #     AQUA_URL: https://api.eu-1.supply-chain.cloud.aquasec.com
-      #     CSPM_URL: https://eu-1.api.cloudsploit.com
-      #     AQUA_KEY: ${{ secrets.AQUA_KEY }}
-      #     AQUA_SECRET: ${{ secrets.AQUA_SECRET }}
-      #     GITHUB_TOKEN: ${{ github.token }}
-      #   with:
-      #     args: >
-      #       trivy fs
-      #       --scanners vuln
-      #       --severity HIGH,CRITICAL
-      #       --exit-code 1
-      #       .
 
       - name: Upload SARIF to GitHub Code Scanning
         uses: github/codeql-action/upload-sarif@v3
